@@ -26,6 +26,17 @@
   <p id="vacio" hidden>Todavía no hay canciones. Toca <b>Nueva canción</b>, o abre un respaldo desde <b>Ajustes</b>.</p>
 </section>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-pausa" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></symbol>
+  <symbol id="i-inicio" viewBox="0 0 24 24"><path d="M5 5h3v14H5zM19 5v14L9 12z"/></symbol>
+  <symbol id="i-rep" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4V8H7v4H5V8a2 2 0 0 1 2-2h10zM7 21l-4-4 4-4v3h10v-4h2v4a2 2 0 0 1-2 2H7z"/></symbol>
+  <symbol id="i-mezcla" viewBox="0 0 24 24"><path d="M6 3h2v5h2v4H8v9H6v-9H4V8h2zM16 3h2v10h2v4h-2v4h-2v-4h-2v-4h2z"/></symbol>
+  <symbol id="i-letra" viewBox="0 0 24 24"><path d="M4 5h16v2H4zM4 9.5h11v2H4zM4 14h16v2H4zM4 18.5h8v2H4z"/></symbol>
+  <symbol id="i-metro" viewBox="0 0 24 24"><path d="M9 3h6l4 18H5zm1.6 2L7.5 19h9L15 12.300l-3.300 4.200-1.500-1.200 4.200-5.400L13.400 5z"/></symbol>
+  <symbol id="i-iman" viewBox="0 0 24 24"><path d="M4 3h5v9a3 3 0 0 0 6 0V3h5v9a8 8 0 0 1-16 0zm2 2v2h1V5zm11 0v2h1V5z"/></symbol>
+</svg>
+
 <section id="vCancion" hidden>
   <header class="top song">
     <button id="bVolver" class="ghost" aria-label="Volver a la lista">‹</button>
@@ -34,20 +45,31 @@
     <button id="bReh" class="ghost" aria-label="Rehacer">↷</button>
     <button id="bMenu" class="ghost" aria-label="Opciones de la canción">⋯</button>
   </header>
-  <div class="ritmo">
-    <label>BPM <input id="bpm" type="number" inputmode="numeric" min="30" max="300"></label>
-    <button id="bTap">Marcar ritmo</button>
-    <label>Compás
-      <select id="compas"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option><option>12/8</option><option>5/4</option></select>
-    </label>
-    <button id="bMetro" aria-pressed="false">Metrónomo</button>
-    <button id="bConteo" aria-pressed="false">Conteo</button>
+  <div class="info">
+    <div class="reloj"><span id="tiempo">0:00.0</span><small>Compás <span id="compasHoy">1.1</span></small></div>
+    <button id="bRitmo" aria-label="Tempo y compás"><b id="vBpm">90</b> BPM <span id="vCompas">4/4</span></button>
+    <button id="bMetro2" class="ico" aria-label="Metrónomo" aria-pressed="false"><svg class="i"><use href="#i-metro"/></svg></button>
+    <button id="bIman" class="ico" aria-label="Imán: pegar al tiempo" aria-pressed="true"><svg class="i"><use href="#i-iman"/></svg></button>
   </div>
   <div class="cuerpo">
-    <div class="pistas">
-      <div id="pistas"></div>
-      <div class="agrega"><button id="bImportar">Meter audio</button><button id="bBateria">Poner batería</button></div>
+    <div class="estudio">
+      <div class="arriba">
+        <div class="esquina"><button id="bAleja" aria-label="Alejar">−</button><button id="bAcerca" aria-label="Acercar">+</button></div>
+        <div id="regla"><canvas></canvas></div>
+      </div>
+      <div id="linea"><div id="contenido">
+        <canvas id="tela"></canvas>
+        <div id="cabs"></div>
+        <div id="cabezal"></div>
+        <div id="sel" hidden><i class="izq"></i><i class="der"></i></div>
+      </div></div>
+      <p id="sinPistas" hidden>Toca el botón rojo y canta. Tu voz se va dibujando aquí.</p>
+      <div id="cuenta" hidden></div>
     </div>
+    <div id="barClip" hidden>
+      <button data-a="dividir">Dividir</button><button data-a="antes">Quitar antes</button><button data-a="despues">Quitar después</button><button data-a="tono">Autotune</button><button data-a="duplicar">Duplicar</button><button data-a="menos">◀ 10 ms</button><button data-a="mas">10 ms ▶</button><button data-a="aqui">Traer a la rayita</button><button data-a="borrar" class="peligro">Borrar</button>
+    </div>
+    <div id="asa" aria-hidden="true"></div>
     <div class="letra">
       <div class="letraTop"><span>Letra</span>
         <button id="bMenos" aria-label="Letra más chica">A−</button><button id="bMas" aria-label="Letra más grande">A+</button></div>
@@ -55,17 +77,49 @@
     </div>
   </div>
   <footer class="trans">
-    <input id="barra" type="range" min="0" max="1000" value="0" aria-label="Posición en la canción">
-    <div class="fila">
-      <span id="tiempo">0:00.0</span>
-      <button id="bInicio" aria-label="Ir al inicio">⏮</button>
-      <button id="rep" aria-label="Repetir una parte" aria-pressed="false">⟲</button>
-      <button id="bPlay" aria-label="Reproducir">▶</button>
-      <button id="bRec" aria-label="Grabar"><i></i></button>
-      <span id="total">0:00</span>
-    </div>
+    <button id="bMezcla" aria-label="Mezclador"><svg class="i"><use href="#i-mezcla"/></svg></button>
+    <button id="bInicio" aria-label="Ir al inicio"><svg class="i"><use href="#i-inicio"/></svg></button>
+    <button id="bRec" aria-label="Grabar"><i></i></button>
+    <button id="bPlay" aria-label="Reproducir"><svg class="i"><use href="#i-play"/></svg><svg class="i"><use href="#i-pausa"/></svg></button>
+    <button id="rep" aria-label="Repetir una parte" aria-pressed="false"><svg class="i"><use href="#i-rep"/></svg></button>
+    <button id="bLetra" aria-label="Mostrar u ocultar la letra" aria-pressed="true"><svg class="i"><use href="#i-letra"/></svg></button>
   </footer>
 </section>
+
+<dialog id="dRitmo">
+  <h2>Tempo y compás</h2>
+  <label class="linea">BPM <input id="bpm" type="number" inputmode="numeric" min="30" max="300"></label>
+  <button id="bTap">Marcar ritmo con toques</button>
+  <label class="linea">Compás <select id="compas"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option><option>12/8</option><option>5/4</option></select></label>
+  <button id="bMetro" aria-pressed="false">Metrónomo</button>
+  <button id="bConteo" aria-pressed="false">Cuenta antes de grabar</button>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<dialog id="dAgregar">
+  <h2>Pista nueva</h2>
+  <button id="aGrabar" class="main">Grabar voz</button>
+  <button id="aAudio">Meter un beat o audio</button>
+  <button id="aBateria">Poner batería</button>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<dialog id="dPista">
+  <h2>Pista</h2>
+  <label class="linea">Nombre <input id="pNom" autocomplete="off"></label>
+  <label class="linea">Volumen <input id="pVol" type="range" min="0" max="2" step="0.01"></label>
+  <label class="linea">Lado <input id="pPan" type="range" min="-1" max="1" step="0.05"></label>
+  <label class="linea">Efecto <select id="pFx"></select></label>
+  <button id="pDup">Duplicar pista</button>
+  <button id="pBor" class="peligro">Borrar pista</button>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<dialog id="dMezcla">
+  <h2>Mezclador</h2>
+  <div id="mezcla"></div>
+  <button class="cerrar">Cerrar</button>
+</dialog>
 
 <dialog id="dAjustes">
   <h2>Ajustes</h2>
@@ -127,5 +181,6 @@
 
 <script src="tono.js"></script>
 <script src="app.js"></script>
+<script src="linea.js"></script>
 </body>
 </html>

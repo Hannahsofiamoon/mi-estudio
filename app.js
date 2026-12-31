@@ -88,7 +88,7 @@ const salto = () => saltoP || (saltoP = (async () => {
   return (m - SR / 2) / SR;
 })().catch(e => { saltoP = null; throw e; }));
 function picos(d, desde) {
-  const N = 600, o = [], paso = (d.length - desde) / N;
+  const N = Math.max(100, Math.min(4000, Math.round((d.length - desde) / SR * 20))), o = [], paso = (d.length - desde) / N;
   for (let i = 0; i < N; i++) { let m = 0; const a = Math.floor(desde + i * paso), z = Math.floor(desde + (i + 1) * paso), s = Math.max(1, Math.floor((z - a) / 200)); for (let j = a; j < z; j += s) { const v = Math.abs(d[j]); if (v > m) m = v; } o.push(Math.round(m * 255)); }
   return o;
 }
@@ -135,11 +135,11 @@ $('bNueva').onclick = async () => {
 /* ---------- Canción ---------- */
 async function abrir(id) {
   const s = await leer('songs', id); if (!s) return;
-  song = s; pos = 0; bufs.clear(); atras = []; adelante = []; zona = null; flechas(); if (ctx) { master.disconnect(); master = salida(ctx, s.master); }
+  song = s; pos = 0; bufs.clear(); finas.clear(); elegido = carrilRec = null; ultB = -1; atras = []; adelante = []; zona = null; flechas(); if (ctx) { master.disconnect(); master = salida(ctx, s.master); }
   $('titulo').value = s.title; $('bpm').value = s.bpm; $('letra').value = s.lyrics; $('compas').value = s.num + '/' + s.den;
   $('vLista').hidden = true; $('vCancion').hidden = false; $('letra').scrollTop = 0;
   try { localStorage.ultima = id; } catch {}
-  pintar(); reloj();
+  LI.scrollLeft = LI.scrollTop = 0; pintar(); reloj(); botones();
   for (const t of [...s.tracks]) { if (song !== s) return; if (!suena(t) && t.dur && t.peaks) continue; // las muteadas se cargan hasta que se usan, para no llenar la memoria
     await cargar(t).catch(e => falla(`No se pudo abrir "${t.name}".`, e)); }
 }
@@ -151,7 +151,7 @@ function cargar(t) {
   const p = (async () => {
     const bl = await leer('audio', k); if (!bl) throw new Error('sin audio');
     audio(); const b = await ctx.decodeAudioData(await bl.arrayBuffer());
-    if (song === s) bufs.set(k, b);
+    if (song === s) { bufs.set(k, b); sucio(); }
     if (!t.peaks || !t.dur) { t.dur = b.duration - (t.skip || 0); t.peaks = picos(b.getChannelData(0), Math.floor((t.skip || 0) * SR)); if (song === s) { cambio(); pintar(); } }
     return b;
   })().finally(() => cargas.delete(k));
@@ -160,12 +160,12 @@ function cargar(t) {
 $('bVolver').onclick = async () => {
   if (grab) await parar(); else if (sonando) detener();
   if (guardaT) await guarda();
-  song = null; bufs.clear(); $('vCancion').hidden = true; $('vLista').hidden = false; try { delete localStorage.ultima; } catch {} lista();
+  song = null; bufs.clear(); finas.clear(); $('vCancion').hidden = true; $('vLista').hidden = false; try { delete localStorage.ultima; } catch {} lista();
 };
 $('titulo').oninput = e => { song.title = e.target.value; cambio(); };
 $('letra').oninput = e => { song.lyrics = e.target.value; cambio(); };
-$('bpm').onchange = e => { song.bpm = Math.max(30, Math.min(300, Math.round(+e.target.value) || 90)); e.target.value = song.bpm; cambio(); reinicia(); };
-$('compas').onchange = e => { [song.num, song.den] = e.target.value.split('/').map(Number); cambio(); reinicia(); };
+$('bpm').onchange = e => { song.bpm = Math.max(30, Math.min(300, Math.round(+e.target.value) || 90)); e.target.value = song.bpm; cambio(); botones(); pintar(); reinicia(); };
+$('compas').onchange = e => { [song.num, song.den] = e.target.value.split('/').map(Number); cambio(); botones(); pintar(); reinicia(); };
 let toques = [];
 $('bTap').onclick = () => {
   const n = performance.now(); if (toques.length && n - toques.at(-1) > 2000) toques = [];
@@ -174,64 +174,15 @@ $('bTap').onclick = () => {
 };
 const pref = (k, d) => { try { return localStorage[k] ?? d; } catch { return d; } }, pon = (k, v) => { try { localStorage[k] = v; } catch {} };
 let metro = pref('metro', '0') === '1', conteo = pref('conteo', '1') === '1', tam = +pref('tam', 18);
-const botones = () => { $('bMetro').setAttribute('aria-pressed', metro); $('bConteo').setAttribute('aria-pressed', conteo); document.documentElement.style.setProperty('--tam', tam + 'px'); };
+const botones = () => { if (song) { $('vBpm').textContent = song.bpm; $('vCompas').textContent = song.num + '/' + song.den; } $('bMetro2').setAttribute('aria-pressed', metro); $('bIman').setAttribute('aria-pressed', iman); $('bMetro').setAttribute('aria-pressed', metro); $('bConteo').setAttribute('aria-pressed', conteo); document.documentElement.style.setProperty('--tam', tam + 'px'); };
 $('bMetro').onclick = () => { metro = !metro; pon('metro', +metro); botones(); };
+$('bMetro2').onclick = () => $('bMetro').onclick();
 $('bConteo').onclick = () => { conteo = !conteo; pon('conteo', +conteo); botones(); };
 $('bMas').onclick = () => { tam = Math.min(34, tam + 2); pon('tam', tam); botones(); };
 $('bMenos').onclick = () => { tam = Math.max(13, tam - 2); pon('tam', tam); botones(); };
 
-/* ---------- Pistas ---------- */
-const abiertas = new Set();
-function pintar() {
-  const cont = $('pistas'); cont.textContent = '';
-  for (const t of song.tracks) {
-    const d = document.createElement('div'); d.className = 'pista'; d.dataset.id = t.id;
-    d.innerHTML = '<div class="cab"><span class="nom"></span><button class="m" aria-label="Silenciar">M</button><button class="s" aria-label="Oír sola">S</button><button class="o" aria-label="Más opciones">⋯</button></div><div class="onda"><canvas></canvas><i></i></div>';
-    const q = c => d.querySelector(c);
-    q('.nom').textContent = t.name;
-    q('.m').setAttribute('aria-pressed', t.mute); q('.s').setAttribute('aria-pressed', t.solo);
-    d.classList.toggle('apagada', !suena(t));
-    q('.m').onclick = () => { t.mute = !t.mute; cambio(); refresca(); faltantes(); };
-    q('.s').onclick = () => { t.solo = !t.solo; cambio(); refresca(); faltantes(); };
-    q('.o').onclick = () => { abiertas.has(t.id) ? abiertas.delete(t.id) : abiertas.add(t.id); pintar(); };
-    const ir = e => { if (grab) return; const r = q('.onda').getBoundingClientRect(); saltar((e.clientX - r.left) / r.width * largo()); };
-    q('.onda').onpointerdown = ir;
-    if (abiertas.has(t.id)) d.append(opciones(t));
-    cont.append(d); onda(q('canvas'), t);
-  }
-  $('total').textContent = mmss(largo()); mueve();
-}
+/* ---------- Pistas (se dibujan en linea.js) ---------- */
 async function faltantes() { const s = song, f = oye().filter(t => !bufs.has(clave(t))); if (!f.length) return; await Promise.all(f.map(t => cargar(t).catch(e => falla(`No se pudo abrir "${t.name}".`, e)))); if (song === s) reinicia(); }
-function refresca() {
-  for (const d of $('pistas').children) { const t = song.tracks.find(x => x.id === d.dataset.id); if (!t) continue; d.classList.toggle('apagada', !suena(t)); d.querySelector('.m').setAttribute('aria-pressed', t.mute); d.querySelector('.s').setAttribute('aria-pressed', t.solo); }
-  volumenes();
-}
-function opciones(t) {
-  const m = document.createElement('div'); m.className = 'mas';
-  m.innerHTML = '<span>Nombre</span><input class="n" aria-label="Nombre de la pista"><span>Volumen</span><input class="v" type="range" min="0" max="2" step="0.01" aria-label="Volumen"><span>Lado</span><input class="p" type="range" min="-1" max="1" step="0.05" aria-label="Izquierda o derecha"><span>Efecto</span><select class="f" aria-label="Efecto"></select><span>Mover</span><div><button class="a">◀ 10 ms</button><button class="z">10 ms ▶</button><button class="h">Traer a la rayita</button><b></b></div><span>Cortar</span><div><button class="c1">Quitar antes</button><button class="c2">Quitar después</button><button class="c3">Dividir</button></div><span></span><div><button class="t">Autotune</button><button class="d">Duplicar</button><button class="b peligro">Borrar pista</button></div>';
-  const q = c => m.querySelector(c), txt = () => { q('b').textContent = t.offset.toFixed(2) + ' s'; };
-  q('.n').value = t.name; q('.n').oninput = e => { t.name = e.target.value; m.parentNode.querySelector('.nom').textContent = t.name; cambio(); };
-  q('.v').value = t.vol; q('.v').oninput = e => { t.vol = +e.target.value; volumenes(); cambio(); };
-  q('.p').value = t.pan || 0; q('.p').onchange = e => { marca(); t.pan = Math.abs(e.target.value) < .1 ? 0 : +e.target.value; e.target.value = t.pan; cambio(); reinicia(); };
-  q('.c1').onclick = () => cortar(t, 'antes'); q('.c2').onclick = () => cortar(t, 'despues'); q('.c3').onclick = () => cortar(t, 'dividir');
-  q('.d').onclick = () => { if (grab) return; marca(); const c = structuredClone(t); c.src = clave(t); c.id = nid(); c.name += ' copia'; song.tracks.splice(song.tracks.indexOf(t) + 1, 0, c); cambio(); pintar(); reinicia(); };
-  q('.t').onclick = () => { if (grab) return; tuneada = t.id; $('bOriginal').hidden = !t.orig; $('dTono').showModal(); };
-  q('.h').onclick = () => { if (grab) return; marca(); t.offset = Math.round(ahora() * 1000) / 1000; cambio(); pintar(); reinicia(); };
-  for (const k in EFECTOS) q('.f').add(new Option(EFECTOS[k], k)); q('.f').value = t.fx; q('.f').onchange = e => { marca(); t.fx = e.target.value; cambio(); reinicia(); };
-  const mover = d => { marca(); t.offset = Math.max(-5, Math.round((t.offset + d) * 1000) / 1000); txt(); cambio(); onda(m.parentNode.querySelector('canvas'), t); reinicia(); };
-  q('.a').onclick = () => mover(-.01); q('.z').onclick = () => mover(.01); txt();
-  q('.b').onclick = () => {
-    if (grab) return; marca(); song.tracks.splice(song.tracks.indexOf(t), 1); const s = song; cambio(); pintar(); reinicia(); aviso(`Borraste "${t.name}".`, () => { if (song === s) $('bDes').click(); });
-  };
-  return m;
-}
-function onda(c, t) {
-  const w = c.clientWidth * devicePixelRatio, h = c.clientHeight * devicePixelRatio; if (!w) return; c.width = w; c.height = h;
-  const g = c.getContext('2d'), L = largo(); g.fillStyle = '#0c1a18'; g.fillRect(0, 0, w, h); if (!t.peaks) return;
-  g.fillStyle = '#8fd9c6'; const top = Math.max(40, ...t.peaks), x0 = t.offset / L * w, W = t.dur / L * w, bw = Math.max(1, W / t.peaks.length);
-  t.peaks.forEach((p, i) => { const a = Math.max(1, p / top * h * .92); g.fillRect(x0 + i / t.peaks.length * W, (h - a) / 2, bw, a); });
-}
-addEventListener('resize', () => { if (song) for (const d of $('pistas').children) { const t = song.tracks.find(x => x.id === d.dataset.id); if (t) onda(d.querySelector('canvas'), t); } });
 
 /* ---------- Reproducir ---------- */
 function programar(c, fin, desde, t0, pistas) { // coloca las pistas en su lugar exacto
@@ -255,19 +206,17 @@ async function arrancar(t0) {
 }
 function volumenes(ya) { if (!sonando) return; const o = oye(); for (const t of song.tracks) { const g = sonando.v.get(t.id); if (g) { const x = o.includes(t) ? t.vol : 0; ya ? g.gain.value = x : g.gain.setTargetAtTime(x, ctx.currentTime, .015); } } }
 const ahora = () => sonando ? Math.max(sonando.desde, sonando.desde + ctx.currentTime - sonando.t0) : pos;
-function detener() { if (!sonando) return; const s = sonando; pos = ahora(); sonando = null; clearInterval(s.reloj); for (const x of [...s.f, ...s.clics]) { try { x.stop(); } catch {} } $('bPlay').textContent = '▶'; $('bPlay').setAttribute('aria-label', 'Reproducir'); reloj(); }
+function detener() { if (!sonando) return; const s = sonando; pos = ahora(); sonando = null; clearInterval(s.reloj); for (const x of [...s.f, ...s.clics]) { try { x.stop(); } catch {} } document.body.classList.remove('sonando'); $('bPlay').setAttribute('aria-label', 'Reproducir'); reloj(); }
 async function tocar() {
   audio(); await ctx.resume(); const s = song; await Promise.all(oye().map(t => cargar(t).catch(() => 0))); if (song !== s || sonando || grab) return;
-  if (pos >= largo() - .05) pos = 0; $('bPlay').textContent = '⏸'; $('bPlay').setAttribute('aria-label', 'Pausa'); arrancar(ctx.currentTime + .08);
+  if (pos >= largo() - .05) pos = 0; manual = 0; document.body.classList.add('sonando'); $('bPlay').setAttribute('aria-label', 'Pausa'); arrancar(ctx.currentTime + .08);
 }
-function saltar(p) { pos = Math.max(0, Math.min(largo(), p)); if (sonando && !grab) { const q = pos; detener(); pos = q; $('bPlay').textContent = '⏸'; arrancar(ctx.currentTime + .05); } reloj(); }
+function saltar(p) { pos = Math.max(0, Math.min(3600, p)); if (sonando && !grab) { const q = pos; detener(); pos = q; document.body.classList.add('sonando'); arrancar(ctx.currentTime + .05); } reloj(); }
 function reinicia() { if (sonando && !grab) saltar(ahora()); }
 function cuadro() { if (!sonando) return; if (!grab && zona && zona.b && ahora() >= zona.b) saltar(zona.a); if (!grab && ahora() >= largo() && !metro) { detener(); pos = 0; reloj(); return; } reloj(); requestAnimationFrame(cuadro); }
-function mueve() { const x = Math.min(100, ahora() / largo() * 100) + '%'; for (const i of document.querySelectorAll('.onda i')) i.style.left = x; }
-function reloj() { if (!song) return; const p = ahora(); $('tiempo').textContent = mmss(p, 1); $('barra').value = p / largo() * 1000; mueve(); }
+function reloj() { if (!song) return; $('tiempo').textContent = mmss(ahora(), 1); mueve(); }
 $('bPlay').onclick = () => { if (grab || ocupado) return; sonando ? detener() : tocar(); };
-$('bInicio').onclick = () => { if (!grab) saltar(0); };
-$('barra').oninput = e => { if (!grab) saltar(e.target.value / 1000 * largo()); };
+$('bInicio').onclick = () => { if (!grab) { saltar(0); LI.scrollLeft = 0; } };
 addEventListener('keydown', e => { if (song && e.code === 'Space' && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); $('bPlay').click(); } });
 
 /* ---------- Grabar ---------- */
@@ -290,16 +239,17 @@ async function grabar() {
   if (ocupado) return; ocupado = true; detener(); const s = song;
   try {
     audio(); await ctx.resume(); await Promise.all([...oye().map(t => cargar(t).catch(() => 0)), salto()]);
-    if (pos >= largo() - .05 && s.tracks.length) pos = 0;
-    const g = { blq: [], pend: [], s, desde: pos, n: 0 };
-    g.mic = await microfono(b => { g.blq.push(b); g.pend.push(b); if (g.pend.length >= 40) borrador(g); });
+    const deAntes = carrilRec && s.tracks.find(t => t.lane === carrilRec), libre = deAntes && !s.tracks.some(t => t.lane === carrilRec && t.offset + t.dur > pos + .05);
+    if (deAntes && !libre) aviso('Ahí ya hay algo grabado, va en una pista nueva.');
+    const g = { blq: [], pend: [], picos: [], nivel: 0, s, desde: pos, n: 0, carril: libre ? carrilRec : nid(), base: libre ? deAntes : null, t0: Infinity, lat: 0 };
+    g.mic = await microfono(b => { g.blq.push(b); g.pend.push(b); vivo(g, b); if (g.pend.length >= 40) borrador(g); });
     if (song !== s) { g.mic.cerrar(); return; }
     g.mic.st.getAudioTracks()[0].onended = () => { if (grab === g) parar(); };
     g.lat = retraso(g.mic.st);
     const cuenta = conteo ? s.num * pulso() : 0; g.t0 = ctx.currentTime + .25 + cuenta;
     await tx('draft', 'readwrite', d => { d.clear(); d.put({ songId: s.id, t0: g.t0, lat: g.lat, desde: pos }, 'meta'); });
     if (g.t0 - cuenta < ctx.currentTime + .05) { g.t0 = ctx.currentTime + .1 + cuenta; await tx('draft', 'readwrite', d => { d.put({ songId: s.id, t0: g.t0, lat: g.lat, desde: pos }, 'meta'); }); }
-    grab = g; document.body.classList.add('grabando'); $('bRec').setAttribute('aria-label', 'Detener grabación');
+    g.picos = []; grab = g; elegido = null; manual = 0; document.body.classList.add('grabando'); document.activeElement?.blur(); getSelection()?.removeAllRanges(); pintar(); CB.querySelector(`[data-id="${g.carril}"]`)?.scrollIntoView({ block: 'nearest' }); aLaVista(pos); $('bRec').setAttribute('aria-label', 'Detener grabación');
     g.cuenta = conteo ? Array.from({ length: s.num }, (_, i) => clic(g.t0 - cuenta + i * pulso(), i === 0)) : [];
     navigator.wakeLock?.request('screen').then(w => { grab === g ? g.luz = w : w.release(); }).catch(() => {});
     arrancar(g.t0);
@@ -314,18 +264,20 @@ async function parar() {
   g.mic.cerrar(); grab = null; g.luz?.release(); document.body.classList.remove('grabando'); $('bRec').setAttribute('aria-label', 'Grabar');
   try {
     const d = g.blq.length && fin > g.t0 ? recorte(g.blq, g.t0, g.lat, fin) : [];
-    if (d.length > SR * .3) await guardaToma(g.s, d, g.desde, 'Toma ' + (1 + g.s.tracks.reduce((m, t) => Math.max(m, +(/^Toma (\d+)/.exec(t.name) || [])[1] || 0), 0)));
+    if (d.length > SR * .3) await guardaToma(g.s, d, g.desde, 'Toma ' + (1 + g.s.tracks.reduce((m, t) => Math.max(m, +(/^Toma (\d+)/.exec(t.name) || [])[1] || 0), 0)), g);
     else aviso('La toma quedó muy corta y no se guardó.');
     await tx('draft', 'readwrite', s => { s.clear(); });
   } catch (e) { falla('No se pudo guardar la toma. Cierra y abre la app para recuperarla.', e); }
-  pos = g.desde; ocupado = false; reloj();
+  pos = g.desde; ocupado = false; if (song) { pintar(); reloj(); aLaVista(pos); }
 }
-async function guardaToma(s, d, desde, nombre) {
+async function guardaToma(s, d, desde, nombre, g) {
   let m = 0; for (let i = 0; i < d.length; i += 7) { const v = Math.abs(d[i]); if (v > m) m = v; }
-  const { blob, t } = await nuevaPista(nombre, [d], desde);
+  const { blob, t } = await nuevaPista(nombre, [d], desde), b = g && g.base;
+  if (b) Object.assign(t, { lane: b.lane, color: b.color, pista: b.pista || b.name, vol: b.vol, pan: b.pan || 0, fx: b.fx, mute: b.mute, solo: b.solo }); else if (g) t.lane = g.carril;
+  normaliza(s);
   if (song === s) marca(); s.tracks.push(t); s.updatedAt = Date.now();
   try { await tx(['songs', 'audio'], 'readwrite', (a, b) => { a.put(s); b.put(blob, t.id); }); } catch (e) { s.tracks.pop(); throw e; }
-  if (song === s) { await cargar(t); pintar(); $('pistas').lastChild.scrollIntoView({ block: 'nearest' }); }
+  if (song === s) { await cargar(t); elegido = t.id; pintar(); }
   aviso(m < .003 ? `Guardé "${nombre}", pero casi no se oye. Revisa el micrófono.` : `Listo, guardé "${nombre}".`);
 }
 $('bRec').onclick = () => { if (ocupado) return; grab ? parar() : grabar(); };
@@ -337,28 +289,28 @@ async function recuperar() { // si la app se cerró a media grabación
 }
 
 /* ---------- Deshacer ---------- */
-const flechas = () => { $('bDes').disabled = !atras.length; $('bReh').disabled = !adelante.length; $('rep').setAttribute('aria-pressed', !!(zona && zona.b)); $('rep').textContent = !zona ? '⟲' : zona.b ? '⟲' : 'B'; };
-function marca() { atras.push(structuredClone(song.tracks)); if (atras.length > 60) atras.shift(); adelante = []; flechas(); }
-async function vuelve(de, a) { if (!de.length || grab || ocupado) return; a.push(structuredClone(song.tracks)); song.tracks = de.pop(); flechas(); cambio(); pintar(); await Promise.all(oye().map(t => cargar(t).catch(() => 0))); reinicia(); }
+const flechas = () => { $('bDes').disabled = !atras.length; $('bReh').disabled = !adelante.length; $('rep').setAttribute('aria-pressed', !!(zona && zona.b)); };
+const copia = () => song.tracks.map(t => ({ ...t, ...(t.orig ? { orig: { ...t.orig } } : {}) }));
+function marca() { atras.push(copia()); if (atras.length > 60) atras.shift(); adelante = []; flechas(); }
+async function vuelve(de, a) { if (!de.length || grab || ocupado) return; a.push(copia()); song.tracks = de.pop(); flechas(); cambio(); pintar(); await Promise.all(oye().map(t => cargar(t).catch(() => 0))); reinicia(); }
 $('bDes').onclick = () => vuelve(atras, adelante); $('bReh').onclick = () => vuelve(adelante, atras);
 
-/* ---------- Repetir una parte: 1 toque marca el inicio, 2 el final, 3 lo quita ---------- */
+/* ---------- Repetir una parte: prende una zona que se ajusta en la regla ---------- */
 $('rep').onclick = () => {
-  if (grab) return; const p = ahora();
-  if (!zona) { zona = { a: p }; aviso('Inicio marcado. Toca otra vez donde quieras que termine.'); }
-  else if (!zona.b) { if (p < zona.a + .5) { zona = null; aviso('El final tiene que ir después del inicio.'); } else { zona.b = p; aviso(`Repitiendo de ${mmss(zona.a)} a ${mmss(p)}.`); saltar(zona.a); } }
-  else { zona = null; aviso('Ya no se repite.'); }
-  flechas();
+  if (grab) return; const t = pedazo(), c = compasS();
+  if (zona) { zona = null; aviso('Ya no se repite.'); }
+  else { const a = t ? Math.max(0, Math.floor(t.offset / c + .02) * c) : Math.floor(ahora() / c + 1e-6) * c, b = t ? Math.ceil((t.offset + t.dur) / c - .02) * c : a + 4 * c; zona = { a, b }; aviso('Se repite la parte verde. Jala sus orillas en la regla para ajustarla.'); if (sonando) saltar(a); }
+  flechas(); sucio();
 };
 
 /* ---------- Cortar ---------- */
 async function cortar(t, como) {
   if (grab) return; const c = ahora() - t.offset, s = song, b = await cargar(t).catch(() => 0); if (song !== s) return;
-  if (c < .05 || c > t.dur - .05 || !b) return aviso('Pon la rayita blanca encima de esta pista, donde quieras cortar.');
+  if (c < .05 || c > t.dur - .05 || !b) return aviso('Pon la rayita blanca encima de este pedazo, donde quieras cortar.');
   marca(); const pic = x => { const a = Math.round(((x.skip || 0) + (x.cut || 0)) * SR); x.peaks = picos(b.getChannelData(0).subarray(a, a + Math.round(x.dur * SR)), 0); };
-  const der = structuredClone(t); der.src = clave(t); der.id = nid(); der.cut = (t.cut || 0) + c; der.offset = t.offset + c; der.dur = t.dur - c;
+  const der = { ...t, pista: t.pista || t.name }; t.pista ||= t.name; if (t.orig) der.orig = { ...t.orig }; der.src = clave(t); der.id = nid(); der.cut = (t.cut || 0) + c; der.offset = t.offset + c; der.dur = t.dur - c;
   if (como === 'antes') { t.src = der.src; t.cut = der.cut; t.offset = der.offset; t.dur = der.dur; } else t.dur = c;
-  if (como === 'dividir') { der.name += ' B'; pic(der); song.tracks.splice(song.tracks.indexOf(t) + 1, 0, der); }
+  if (como === 'dividir') { der.name += ' B'; pic(der); song.tracks.splice(song.tracks.indexOf(t) + 1, 0, der); elegido = der.id; }
   pic(t); cambio(); pintar(); reinicia();
 }
 
@@ -397,7 +349,6 @@ async function bateria(nombre, seg) {
   for (let i = 0; i < n; i++) { const k = i % p[0].length, t = i * st; if (p[0][k] === 'x') osc(t, 150, 46, .95, .32); if (p[1][k] === 'x') { osc(t, 230, 170, .35, .12); ruido(t, 1500, .5, .18); } if (p[2][k] === 'x') ruido(t, 7500, k % 4 ? .14 : .22, .05); }
   return (await o.startRendering()).getChannelData(0);
 }
-$('bBateria').onclick = () => { if (!grab) $('dBateria').showModal(); };
 $('bPonBat').onclick = async () => {
   $('dBateria').close(); if (ocupado) return; ocupado = true; const s = song, k = $('ritmo').value, c = +$('compases').value, vuelta = 60 / s.bpm / 4 * RITMOS[k][0].length; aviso('Haciendo la batería…');
   try { audio(); const r = await nuevaPista('Batería ' + k, [await bateria(k, c ? c * vuelta : Math.max(largo(), 8 * vuelta))], 0, { vol: .8 }); if (song !== s) return; marca(); s.tracks.push(r.t); s.updatedAt = Date.now(); await tx(['songs', 'audio'], 'readwrite', (a, b) => { a.put(s); b.put(r.blob, r.t.id); }); await cargar(r.t); pintar(); reinicia(); aviso('Listo, ya tiene batería.'); } catch (e) { falla('No se pudo hacer la batería.', e); } finally { ocupado = false; }
@@ -433,7 +384,6 @@ $('bMedir').onclick = async () => {
 $('retraso').onchange = e => { const v = e.target.value; pon('retraso', v === '' ? '' : Math.max(0, Math.min(800, +v || 0))); };
 
 /* ---------- Meter audio y sacar MP3 ---------- */
-$('bImportar').onclick = () => $('fAudio').click();
 $('fAudio').onchange = async e => {
   const fs = [...e.target.files]; e.target.value = ''; const s = song; if (!s) return;
   for (const f of fs) {
@@ -507,12 +457,12 @@ $('bAjustes').onclick = async () => {
 };
 $('bMenu').onclick = () => { if (!grab) { $('master').value = song.master || 'natural'; $('dMenu').showModal(); } };
 for (const b of document.querySelectorAll('.cerrar')) b.onclick = () => b.closest('dialog').close();
-botones();
-(async () => {
+async function arranque() {
+  botones();
   try {
     await lista(); const u = pref('ultima', ''); if (u && !song) await abrir(u);
     await recuperar(); if (!song) lista(); limpiar().catch(console.warn);
   } catch (e) { falla('No se pudo abrir el guardado de este aparato.', e); }
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
-})();
+}
