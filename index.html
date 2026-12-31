@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<title>Mi estudio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#050807">
+<meta name="description" content="Graba voces, escribe la letra y guarda tus canciones en tu propio teléfono.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="vLista">
+  <header class="top">
+    <h1>Mi estudio</h1>
+    <button id="bAjustes" class="ghost">Ajustes</button>
+  </header>
+  <div class="tools">
+    <input id="buscar" type="search" placeholder="Buscar canción o letra" aria-label="Buscar canción o letra">
+    <button id="bNueva" class="main">Nueva canción</button>
+  </div>
+  <ul id="lista"></ul>
+  <p id="vacio" hidden>Todavía no hay canciones. Toca <b>Nueva canción</b>, o abre un respaldo desde <b>Ajustes</b>.</p>
+</section>
+
+<section id="vCancion" hidden>
+  <header class="top song">
+    <button id="bVolver" class="ghost" aria-label="Volver a la lista">‹</button>
+    <input id="titulo" aria-label="Nombre de la canción" autocomplete="off">
+    <button id="bDes" class="ghost" aria-label="Deshacer">↶</button>
+    <button id="bReh" class="ghost" aria-label="Rehacer">↷</button>
+    <button id="bMenu" class="ghost" aria-label="Opciones de la canción">⋯</button>
+  </header>
+  <div class="ritmo">
+    <label>BPM <input id="bpm" type="number" inputmode="numeric" min="30" max="300"></label>
+    <button id="bTap">Marcar ritmo</button>
+    <label>Compás
+      <select id="compas"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option><option>12/8</option><option>5/4</option></select>
+    </label>
+    <button id="bMetro" aria-pressed="false">Metrónomo</button>
+    <button id="bConteo" aria-pressed="false">Conteo</button>
+  </div>
+  <div class="cuerpo">
+    <div class="pistas">
+      <div id="pistas"></div>
+      <div class="agrega"><button id="bImportar">Meter audio</button><button id="bBateria">Poner batería</button></div>
+    </div>
+    <div class="letra">
+      <div class="letraTop"><span>Letra</span>
+        <button id="bMenos" aria-label="Letra más chica">A−</button><button id="bMas" aria-label="Letra más grande">A+</button></div>
+      <textarea id="letra" aria-label="Letra de la canción" placeholder="Escribe aquí tu letra" spellcheck="false"></textarea>
+    </div>
+  </div>
+  <footer class="trans">
+    <input id="barra" type="range" min="0" max="1000" value="0" aria-label="Posición en la canción">
+    <div class="fila">
+      <span id="tiempo">0:00.0</span>
+      <button id="bInicio" aria-label="Ir al inicio">⏮</button>
+      <button id="rep" aria-label="Repetir una parte" aria-pressed="false">⟲</button>
+      <button id="bPlay" aria-label="Reproducir">▶</button>
+      <button id="bRec" aria-label="Grabar"><i></i></button>
+      <span id="total">0:00</span>
+    </div>
+  </footer>
+</section>
+
+<dialog id="dAjustes">
+  <h2>Ajustes</h2>
+  <h3>Respaldo</h3>
+  <p>Tus canciones viven solo en este aparato. Guarda un respaldo seguido y súbelo a tu Drive.</p>
+  <button id="bRespaldo" class="main">Guardar respaldo de todo</button>
+  <button id="bAbrir">Abrir un respaldo</button>
+  <p id="espacio" class="nota"></p>
+  <h3>Sincronía al grabar</h3>
+  <p>Si tu voz queda atrasada o adelantada, mide el retraso. Quita los audífonos, sube el volumen y quédate en silencio unos segundos.</p>
+  <button id="bMedir">Medir retraso</button>
+  <label class="linea">Retraso en milisegundos <input id="retraso" type="number" min="0" max="800" inputmode="numeric" placeholder="auto"></label>
+  <p class="nota" id="medido"></p>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<dialog id="dMenu">
+  <h2>Canción</h2>
+  <button id="bMp3" class="main">Guardar canción en MP3</button>
+  <label class="linea">Masterizado <select id="master"><option value="natural">Natural</option><option value="fuerte">Fuerte</option><option value="calido">Cálido</option><option value="brillante">Brillante</option></select></label>
+  <button id="bAfinador">Afinador</button>
+  <button id="bRespaldo1">Guardar respaldo de esta canción</button>
+  <button id="bCopiar">Copiar la letra</button>
+  <button id="bBorrar" class="peligro">Borrar canción</button>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<dialog id="dTono">
+  <h2>Autotune</h2>
+  <p>Elige el tono de tu canción. Si no lo sabes, deja “Todas las notas”.</p>
+  <label class="linea">Tono <select id="raiz"></select></label>
+  <label class="linea">Escala <select id="escala"><option value="todas">Todas las notas</option><option value="mayor">Mayor</option><option value="menor">Menor</option></select></label>
+  <label class="linea">Fuerza <select id="fuerza"><option value="0">Suave</option><option value="1" selected>Media</option><option value="2">Robot</option></select></label>
+  <button id="bAfinar" class="main">Aplicar autotune</button>
+  <button id="bOriginal">Volver a mi voz original</button>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<dialog id="dBateria">
+  <h2>Batería</h2>
+  <p>Se hace con el BPM de la canción.</p>
+  <label class="linea">Ritmo <select id="ritmo"></select></label>
+  <label class="linea">Duración <select id="compases"><option value="0">Toda la canción</option><option>8</option><option>16</option><option>32</option><option>64</option></select></label>
+  <button id="bPonBat" class="main">Poner batería</button>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<dialog id="dAfinador">
+  <h2>Afinador</h2>
+  <p id="nota">–</p>
+  <div id="aguja"><i></i></div>
+  <p id="cents">Canta o toca una nota.</p>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<input id="fAudio" type="file" accept="audio/*,video/mp4,.mp3,.wav,.m4a,.ogg,.flac" multiple hidden>
+<input id="fRespaldo" type="file" hidden>
+<div id="aviso" role="status" hidden><span></span><button hidden>Deshacer</button></div>
+
+<script src="tono.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
