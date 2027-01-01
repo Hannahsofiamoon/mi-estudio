@@ -125,6 +125,7 @@ addEventListener('pagehide', () => { if (guardaT) guarda(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && guardaT) guarda(); });
 
 /* ---------- Lista ---------- */
+const cuenta = n => n === 1 ? '1 canción' : n + ' canciones';
 async function lista() {
   const q = $('buscar').value.trim().toLowerCase(), ss = (await todas()).sort((a, b) => b.updatedAt - a.updatedAt);
   const ul = $('lista'); ul.textContent = '';
@@ -135,7 +136,8 @@ async function lista() {
     m.textContent = `${s.bpm} BPM · ${s.num}/${s.den} · ${s.tracks.length === 1 ? '1 pista' : s.tracks.length + ' pistas'} · ${new Date(s.updatedAt).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })}`;
     b.append(t, m); b.onclick = () => abrir(s.id); li.append(b); ul.append(li);
   }
-  $('vacio').hidden = ul.children.length > 0 || !!q;
+  const n = ul.children.length; $('cuantas').hidden = !n && !q; $('cuantas').textContent = cuenta(n);
+  $('vacio').hidden = n > 0 || !!q;
 }
 $('buscar').oninput = lista;
 $('bNueva').onclick = async () => {
@@ -438,19 +440,19 @@ async function empacar(ss) {
   const cab = new TextEncoder().encode(JSON.stringify({ songs: ss, audio: indice })), n = new DataView(new ArrayBuffer(4)); n.setUint32(0, cab.length);
   return new Blob([MAGIA, n.buffer, cab, ...partes], { type: 'application/octet-stream' });
 }
-async function desempacar(f) {
+async function desempacar(f, va) {
   const m = await f.slice(0, 14).arrayBuffer(); if (new TextDecoder().decode(m.slice(0, 10)) !== MAGIA) throw new Error('no es respaldo');
   const n = new DataView(m).getUint32(10), h = JSON.parse(await f.slice(14, 14 + n).text()), base = 14 + n; let nuevas = 0, iguales = 0;
   const ind = new Map((h.audio || h.songs.flatMap(s => s.tracks).filter(t => t.bytes).map(t => ({ k: t.id, pos: t.pos, bytes: t.bytes }))).map(a => [a.k, a]));
   for (const a of ind.values()) if (base + a.pos + a.bytes > f.size) throw new Error('respaldo incompleto');
   for (const s of h.songs) {
-    const ya = await leer('songs', s.id); if (ya && ya.updatedAt === s.updatedAt) { iguales++; continue; }
+    va?.(nuevas + iguales + 1, h.songs.length); const ya = await leer('songs', s.id); if (ya && ya.updatedAt === s.updatedAt) { iguales++; continue; }
     if (ya) { s.id = nid(); s.title += ' (respaldo)'; }
     for (const t of s.tracks) { delete t.pos; delete t.bytes; }
     const au = []; for (const k of audiosDe(s)) { const a = ind.get(k); if (a) au.push([k, new Blob([await f.slice(base + a.pos, base + a.pos + a.bytes).arrayBuffer()], { type: 'audio/mpeg' })]); }
     await tx(['songs', 'audio'], 'readwrite', (a, b) => { a.put(s); for (const [k, v] of au) b.put(v, k); }); nuevas++;
   }
-  return { nuevas, iguales };
+  return { nuevas, iguales, total: h.songs.length };
 }
 async function limpiar() { // al abrir la app, quita los audios que ya ninguna canción usa
   const usados = new Set((await todas()).flatMap(s => [...audiosDe(s)])), k = await tx('audio', 'readonly', a => a.getAllKeys()), sobra = k.filter(x => !usados.has(x));
@@ -460,7 +462,12 @@ const fecha = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 $('bRespaldo').onclick = async () => { try { const ss = (await todas()).filter(s => !borradas.has(s.id)); if (!ss.length) return aviso('Todavía no hay canciones.'); aviso('Preparando el respaldo…'); bajar(await empacar(ss), `mi-estudio ${fecha()}.respaldo`); pon('respaldo', Date.now()); $('dAjustes').close(); aviso('Listo, el respaldo está en tus descargas. Súbelo a tu Drive.'); } catch (e) { falla('No se pudo hacer el respaldo.', e); } };
 $('bRespaldo1').onclick = async () => { $('dMenu').close(); try { await guarda(); bajar(await empacar([song]), limpio(song.title) + '.respaldo'); aviso('Listo, está en tus descargas.'); } catch (e) { falla('No se pudo hacer el respaldo.', e); } };
 $('bAbrir').onclick = () => $('fRespaldo').click();
-$('fRespaldo').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; $('dAjustes').close(); aviso('Abriendo el respaldo…'); try { const r = await desempacar(f); aviso(r.nuevas ? r.nuevas === 1 ? 'Listo, entró 1 canción.' : `Listo, entraron ${r.nuevas} canciones.` : 'Esas canciones ya estaban aquí.'); lista(); } catch (x) { falla(/respaldo/.test(x.message) ? 'Ese archivo no es un respaldo de Mi estudio, o está incompleto.' : 'No se pudo abrir el respaldo.', x); } };
+$('fRespaldo').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f || ocupado) return; ocupado = true; $('dAjustes').close(); aviso('Abriendo el respaldo…'); try { const r = await desempacar(f, (i, n) => aviso(`Abriendo ${i} de ${n}… No cierres la app.`)); aviso(r.nuevas ? `Listo, el respaldo entró completo: ${cuenta(r.total)}${r.iguales ? `, ${r.iguales} ya estaban` : ''}.` : 'Esas canciones ya estaban aquí, completas.'); lista(); } catch (x) { lista(); falla(/respaldo/.test(x.message) ? 'Ese archivo no es un respaldo de Mi estudio, o está incompleto.' : 'No se pudo abrir el respaldo completo. Vuelve a abrirlo: lo que ya entró no se repite.', x); } finally { ocupado = false; } };
+$('bBorrarTodo').onclick = async () => { if (ocupado || grab) return aviso('Espera a que termine lo que está haciendo.'); const n = (await todas()).length; $('dAjustes').close(); if (!n) return aviso('No hay canciones que borrar.'); $('cuantoBorra').textContent = `Hay ${cuenta(n)} en este aparato, con sus grabaciones y letras.`; $('dBorrarTodo').showModal(); };
+$('bSiBorrar').onclick = async () => {
+  $('dBorrarTodo').close(); if (ocupado || grab) return; ocupado = true;
+  try { await tx(['songs', 'audio', 'draft'], 'readwrite', (a, b, c) => { a.clear(); b.clear(); c.clear(); }); borradas.clear(); $('buscar').value = ''; await lista(); aviso('Listo, se borró todo. Ya puedes abrir tus respaldos.'); } catch (e) { falla('No se pudo borrar.', e); } finally { ocupado = false; }
+};
 
 /* ---------- Ventanas y arranque ---------- */
 $('bAjustes').onclick = async () => {
