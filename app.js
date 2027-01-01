@@ -24,10 +24,10 @@ const todas = () => tx('songs', 'readonly', s => s.getAll());
 
 /* ---------- Avisos ---------- */
 let avisoT, avisoFin;
-function aviso(txt, deshacer, alFinal) {
+function aviso(txt, deshacer, alFinal, boton = 'Deshacer') {
   clearTimeout(avisoT); if (avisoFin) { const f = avisoFin; avisoFin = null; f(); }
   const a = $('aviso'), b = a.querySelector('button');
-  a.querySelector('span').textContent = txt; b.hidden = !deshacer; a.hidden = false; avisoFin = alFinal || null;
+  a.querySelector('span').textContent = txt; b.hidden = !deshacer; b.textContent = boton; a.hidden = false; avisoFin = alFinal || null;
   b.onclick = () => { clearTimeout(avisoT); avisoFin = null; a.hidden = true; deshacer(); };
   avisoT = setTimeout(() => { a.hidden = true; const f = avisoFin; avisoFin = null; if (f) f(); }, deshacer ? 7000 : 4500);
 }
@@ -40,7 +40,7 @@ function audio() {
   if (ctx.state !== 'running') ctx.resume();
   return ctx;
 }
-const MASTER = { natural: [], fuerte: [['lowshelf', 90, 1.5], ['highshelf', 7000, 2]], calido: [['lowshelf', 180, 3], ['highshelf', 8000, -2]], brillante: [['peaking', 350, -2], ['highshelf', 5000, 4.5]] };
+const MASTER = { natural: [], fuerte: [['lowshelf', 90, 1.5], ['highshelf', 7000, 2]], calido: [['lowshelf', 180, 3], ['highshelf', 8000, -2]], plano: [], brillante: [['peaking', 350, -2], ['highshelf', 5000, 4.5]] };
 const clave = t => t.src || t.id;
 function salida(c, tipo = 'natural') { // devuelve la entrada del masterizado
   const ent = c.createGain(); let x = ent;
@@ -56,19 +56,22 @@ function cuarto(c, seg) {
   for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); }
   ecos.set(k, b); return b;
 }
-const EFECTOS = { nada: 'Sin efecto', limpia: 'Voz limpia', reverb: 'Reverb', eco: 'Eco', radio: 'Radio' };
-function cadena(c, fx, bpm, fin) { // devuelve el nodo donde entra el sonido
+const EFECTOS = { nada: 'Sin efecto', limpia: 'Voz limpia', reverb: 'Reverb', eco: 'Eco', radio: 'Radio o teléfono', doble: 'Voz doblada', coro: 'Coro', dist: 'Distorsión' };
+function cadena(c, fx, bpm, fin, { fxn = .5, gra = 0, agu = 0 } = {}, vivos = []) { // devuelve el nodo donde entra el sonido
   const ent = c.createGain(); let x = ent;
   const filtro = (t, f, g, q) => { const n = c.createBiquadFilter(); n.type = t; n.frequency.value = f; if (g) n.gain.value = g; if (q) n.Q.value = q; x.connect(n); x = n; };
   if (fx !== 'nada') filtro('highpass', fx === 'radio' ? 500 : 90);
-  if (fx === 'radio') { filtro('lowpass', 2800); filtro('peaking', 1500, 6, 1); }
+  if (fx === 'radio') { filtro('lowpass', 4000 - 2400 * fxn); filtro('peaking', 1500, 6, 1); }
   else if (fx !== 'nada') {
     filtro('highshelf', 6000, 3);
-    const k = c.createDynamicsCompressor(); k.threshold.value = -24; k.ratio.value = 3.5; k.attack.value = .006; k.release.value = .18; x.connect(k); x = k;
+    const k = c.createDynamicsCompressor(); k.threshold.value = -12 - 24 * fxn; k.ratio.value = 3.5; k.attack.value = .006; k.release.value = .18; x.connect(k); x = k;
   }
+  if (fx === 'dist') { const w = c.createWaveShaper(), g = c.createGain(), k = 1 + fxn * 24; w.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(k * (i / 1024 - 1)) / Math.tanh(k)); w.oversample = '2x'; g.gain.value = 1 / (1 + fxn * 2.4); x.connect(w); w.connect(g); x = g; filtro('lowpass', 7000); }
+  if (gra) filtro('lowshelf', 220, gra); if (agu) filtro('highshelf', 4500, agu);
   x.connect(fin);
-  if (fx === 'reverb') { const v = c.createConvolver(), g = c.createGain(); v.buffer = cuarto(c, 2.2); g.gain.value = .45; x.connect(v); v.connect(g); g.connect(fin); }
-  if (fx === 'eco') { const d = c.createDelay(2), r = c.createGain(), g = c.createGain(); d.delayTime.value = Math.min(1.9, 60 / bpm / 2); r.gain.value = .35; g.gain.value = .35; x.connect(d); d.connect(r); r.connect(d); d.connect(g); g.connect(fin); }
+  if (fx === 'doble' || fx === 'coro') { const m = c.createChannelMerger(2), g = c.createGain(); g.gain.value = fxn * 1.3; [.017, .029].forEach((s, i) => { const d = c.createDelay(.1); d.delayTime.value = s; if (fx === 'coro') { const o = c.createOscillator(), p = c.createGain(); o.frequency.value = .7 + i * .4; p.gain.value = .003; o.connect(p); p.connect(d.delayTime); o.start(); vivos.push(o); } x.connect(d); d.connect(m, 0, i); }); m.connect(g); g.connect(fin); }
+  if (fx === 'reverb') { const v = c.createConvolver(), g = c.createGain(); v.buffer = cuarto(c, 2.2); g.gain.value = .9 * fxn; x.connect(v); v.connect(g); g.connect(fin); }
+  if (fx === 'eco') { const d = c.createDelay(2), r = c.createGain(), g = c.createGain(); d.delayTime.value = Math.min(1.9, 60 / bpm / 2); r.gain.value = .35; g.gain.value = .7 * fxn; x.connect(d); d.connect(r); r.connect(d); d.connect(g); g.connect(fin); }
   return ent;
 }
 function mp3(canales, kbps, progreso) {
@@ -95,6 +98,14 @@ function picos(d, desde) {
 async function nuevaPista(nombre, canales, offset, extra) {
   const sk = await salto(), blob = await mp3(canales, canales.length > 1 ? 192 : 160);
   return { blob, t: { id: nid(), name: nombre, offset, skip: sk, dur: canales[0].length / SR, vol: 1, mute: false, solo: false, fx: 'nada', peaks: picos(canales[0], 0), ...extra } };
+}
+
+// Lo que se copia cuando un pedazo entra a otro carril.
+const deCarril = t => ({ lane: t.lane, color: t.color, vol: t.vol, pan: t.pan || 0, fx: t.fx, fxn: t.fxn ?? .5, gra: t.gra || 0, agu: t.agu || 0, mute: t.mute, solo: t.solo });
+// Volumen del pedazo en cada momento, con su entrada y salida suaves.
+const fuerza = (t, x) => (t.gan ?? 1) * Math.max(0, Math.min(1, t.fi ? x / t.fi : 1, t.fo ? (t.dur - x) / t.fo : 1));
+function suave(g, t, ini, T) { // T = cuándo empieza a sonar, ini = desde qué segundo del pedazo
+  const p = g.gain, pts = [t.fi, t.fo ? t.dur - t.fo : 0, t.fo ? t.dur : 0].filter(x => x > ini).sort((a, b) => a - b); p.setValueAtTime(fuerza(t, ini), T); for (const x of pts) p.linearRampToValueAtTime(fuerza(t, x), T + x - ini);
 }
 
 /* ---------- Estado ---------- */
@@ -190,7 +201,7 @@ function programar(c, fin, desde, t0, pistas) { // coloca las pistas en su lugar
   for (const t of pistas) {
     const b = bufs.get(clave(t)); if (!b) continue;
     const ini = Math.max(0, desde - t.offset); if (ini >= t.dur) continue;
-    const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.connect(cadena(c, t.fx, song.bpm, g)); const p = c.createStereoPanner(); p.pan.value = t.pan || 0; g.connect(p); p.connect(fin);
+    const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; const e = c.createGain(); s.connect(e); e.connect(cadena(c, t.fx, song.bpm, g, t, f)); suave(e, t, ini, t0 + Math.max(0, t.offset - desde)); const p = c.createStereoPanner(); p.pan.value = t.pan || 0; g.connect(p); p.connect(fin);
     s.start(t0 + Math.max(0, t.offset - desde), ini + (t.skip || 0) + (t.cut || 0), t.dur - ini); f.push(s); v.set(t.id, g);
   }
   return { f, v };
@@ -201,7 +212,7 @@ async function arrancar(t0) {
   const { f, v } = programar(ctx, master, pos, t0, song.tracks);
   const s = sonando = { f, v, t0, desde: pos, clics: [], k: Math.ceil(pos / pulso() - 1e-6) };
   volumenes(true);
-  const tic = () => { if (sonando !== s) return; const p = pulso(); for (;;) { const t = s.t0 + s.k * p - s.desde; if (t > ctx.currentTime + .25) break; if (metro && t >= ctx.currentTime) s.clics.push(clic(t, s.k % song.num === 0)); s.k++; } if (s.clics.length > 40) s.clics.splice(0, 20); };
+  const tic = () => { if (sonando !== s) return; if (grab && !ocupado && ahora() >= grab.hasta + .02) return parar(); const p = pulso(); for (;;) { const t = s.t0 + s.k * p - s.desde; if (t > ctx.currentTime + .25) break; if (metro && t >= ctx.currentTime) s.clics.push(clic(t, s.k % song.num === 0)); s.k++; } if (s.clics.length > 40) s.clics.splice(0, 20); };
   s.reloj = setInterval(tic, 60); tic(); requestAnimationFrame(cuadro);
 }
 function volumenes(ya) { if (!sonando) return; const o = oye(); for (const t of song.tracks) { const g = sonando.v.get(t.id); if (g) { const x = o.includes(t) ? t.vol : 0; ya ? g.gain.value = x : g.gain.setTargetAtTime(x, ctx.currentTime, .015); } } }
@@ -221,13 +232,13 @@ addEventListener('keydown', e => { if (song && e.code === 'Space' && !/INPUT|TEX
 
 /* ---------- Grabar ---------- */
 let modulo;
-async function microfono(alLlegar) {
+async function microfono(alLlegar, oirme) {
   audio(); await ctx.resume();
   const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
   try {
     await (modulo || (modulo = ctx.audioWorklet.addModule('rec.js')));
     const src = ctx.createMediaStreamSource(st), n = new AudioWorkletNode(ctx, 'captura', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' }), z = ctx.createGain();
-    z.gain.value = 0; src.connect(n); n.connect(z); z.connect(ctx.destination); n.port.onmessage = e => alLlegar(e.data);
+    z.gain.value = 0; src.connect(n); n.connect(z); z.connect(ctx.destination); n.port.onmessage = e => alLlegar(e.data); if (oirme) { const e = ctx.createGain(); e.gain.value = .9; src.connect(e); e.connect(ctx.destination); }
     return { st, cerrar() { n.port.onmessage = null; src.disconnect(); n.disconnect(); z.disconnect(); st.getTracks().forEach(t => t.stop()); } };
   } catch (e) { st.getTracks().forEach(t => t.stop()); modulo = null; throw e; }
 }
@@ -236,13 +247,13 @@ function retraso(st) { const r = pref('retraso', ''); if (r !== '') return +r / 
 function unir(blq) { const f0 = blq[0].f, z = blq.at(-1), o = new Float32Array(z.f + z.d.length - f0); for (const b of blq) o.set(b.d, b.f - f0); return { f0, o }; }
 function recorte(blq, t0, lat, hasta) { const { f0, o } = unir(blq), a = Math.max(0, Math.round((t0 + lat) * SR) - f0), z = hasta ? Math.round((hasta + lat) * SR) - f0 : o.length; return o.slice(a, Math.max(a, z)); }
 async function grabar() {
-  if (ocupado) return; ocupado = true; detener(); const s = song;
+  if (ocupado) return; ocupado = true; detener(); const s = song, hasta = zona ? zona.b : Infinity; if (zona) { pos = zona.a; aviso('Se graba solo la parte verde y se detiene sola.'); }
   try {
     audio(); await ctx.resume(); await Promise.all([...oye().map(t => cargar(t).catch(() => 0)), salto()]);
-    const deAntes = carrilRec && s.tracks.find(t => t.lane === carrilRec), libre = deAntes && !s.tracks.some(t => t.lane === carrilRec && t.offset + t.dur > pos + .05);
+    const deAntes = carrilRec && s.tracks.find(t => t.lane === carrilRec), libre = deAntes && !s.tracks.some(t => t.lane === carrilRec && t.offset + t.dur > pos + .05 && t.offset < hasta - .05);
     if (deAntes && !libre) aviso('Ahí ya hay algo grabado, va en una pista nueva.');
-    const g = { blq: [], pend: [], picos: [], nivel: 0, s, desde: pos, n: 0, carril: libre ? carrilRec : nid(), base: libre ? deAntes : null, t0: Infinity, lat: 0 };
-    g.mic = await microfono(b => { g.blq.push(b); g.pend.push(b); vivo(g, b); if (g.pend.length >= 40) borrador(g); });
+    const g = { blq: [], pend: [], picos: [], nivel: 0, s, desde: pos, hasta, n: 0, carril: libre ? carrilRec : nid(), base: libre ? deAntes : null, t0: Infinity, lat: 0 };
+    g.mic = await microfono(b => { g.blq.push(b); g.pend.push(b); vivo(g, b); if (g.pend.length >= 40) borrador(g); }, pref('oirme', '0') === '1');
     if (song !== s) { g.mic.cerrar(); return; }
     g.mic.st.getAudioTracks()[0].onended = () => { if (grab === g) parar(); };
     g.lat = retraso(g.mic.st);
@@ -257,7 +268,7 @@ async function grabar() {
 }
 function borrador(g) { const p = g.pend; g.pend = []; const { f0, o } = unir(p), d = new Int16Array(o.length); for (let i = 0; i < o.length; i++) d[i] = Math.max(-1, Math.min(1, o[i])) * 32767; const k = g.n++; tx('draft', 'readwrite', s => { s.put({ f: f0, d }, k); }).catch(() => {}); }
 async function parar() {
-  const g = grab; if (!g) return; ocupado = true; const fin = ctx.currentTime;
+  const g = grab; if (!g) return; ocupado = true; const fin = Math.min(ctx.currentTime, g.t0 + g.hasta - g.desde);
   for (const c of g.cuenta) { try { c.stop(); } catch {} }
   detener(); aviso('Guardando la toma…');
   await new Promise(r => setTimeout(r, Math.min(900, g.lat * 1000 + 120)));
@@ -273,7 +284,7 @@ async function parar() {
 async function guardaToma(s, d, desde, nombre, g) {
   let m = 0; for (let i = 0; i < d.length; i += 7) { const v = Math.abs(d[i]); if (v > m) m = v; }
   const { blob, t } = await nuevaPista(nombre, [d], desde), b = g && g.base;
-  if (b) Object.assign(t, { lane: b.lane, color: b.color, pista: b.pista || b.name, vol: b.vol, pan: b.pan || 0, fx: b.fx, mute: b.mute, solo: b.solo }); else if (g) t.lane = g.carril;
+  if (b) Object.assign(t, deCarril(b), { pista: b.pista || b.name }); else if (g) t.lane = g.carril;
   normaliza(s);
   if (song === s) marca(); s.tracks.push(t); s.updatedAt = Date.now();
   try { await tx(['songs', 'audio'], 'readwrite', (a, b) => { a.put(s); b.put(blob, t.id); }); } catch (e) { s.tracks.pop(); throw e; }
@@ -309,7 +320,8 @@ async function cortar(t, como) {
   if (c < .05 || c > t.dur - .05 || !b) return aviso('Pon la rayita blanca encima de este pedazo, donde quieras cortar.');
   marca(); const pic = x => { const a = Math.round(((x.skip || 0) + (x.cut || 0)) * SR); x.peaks = picos(b.getChannelData(0).subarray(a, a + Math.round(x.dur * SR)), 0); };
   const der = { ...t, pista: t.pista || t.name }; t.pista ||= t.name; if (t.orig) der.orig = { ...t.orig }; der.src = clave(t); der.id = nid(); der.cut = (t.cut || 0) + c; der.offset = t.offset + c; der.dur = t.dur - c;
-  if (como === 'antes') { t.src = der.src; t.cut = der.cut; t.offset = der.offset; t.dur = der.dur; } else t.dur = c;
+  if (como !== 'antes') t.fo = 0; if (como !== 'despues') der.fi = 0;
+  if (como === 'antes') { t.fi = 0; t.src = der.src; t.cut = der.cut; t.offset = der.offset; t.dur = der.dur; } else t.dur = c;
   if (como === 'dividir') { der.name += ' B'; pic(der); song.tracks.splice(song.tracks.indexOf(t) + 1, 0, der); elegido = der.id; }
   pic(t); cambio(); pintar(); reinicia();
 }
@@ -321,17 +333,17 @@ const enTono = (x, o, prog) => new Promise((ok, mal) => { const w = new Worker('
 $('bAfinar').onclick = async () => {
   $('dTono').close(); const s = song, t = s.tracks.find(x => x.id === tuneada); if (!t || ocupado || grab) return; ocupado = true; detener(); aviso('Afinando tu voz…');
   try {
-    const o = t.orig || { src: clave(t), skip: t.skip || 0, cut: t.cut || 0 }, b = await cargar({ ...t, src: o.src });
-    const corr = t.orig ? (t.cut || 0) + t.orig.cut : o.cut, a = Math.round((o.skip + corr) * SR), n = b.numberOfChannels, x = b.getChannelData(0).slice(a, a + Math.round(t.dur * SR));
+    const o = (!t.orig?.ops && t.orig) || { src: clave(t), skip: t.skip || 0, cut: t.cut || 0 }, b = await cargar({ ...t, src: o.src });
+    const corr = t.orig && !t.orig.ops ? (t.cut || 0) + t.orig.cut : o.cut, a = Math.round((o.skip + corr) * SR), n = b.numberOfChannels, x = b.getChannelData(0).slice(a, a + Math.round(t.dur * SR));
     if (n > 1) { const z = b.getChannelData(1); for (let i = 0; i < x.length; i++) x[i] = (x[i] + z[a + i]) / 2; }
     const y = await enTono(x, { raiz: +$('raiz').value, escala: $('escala').value, fuerza: +$('fuerza').value }, p => { $('aviso').hidden = false; $('aviso').querySelector('span').textContent = `Afinando tu voz… ${Math.round(p * 100)}%`; });
     const r = await nuevaPista('', [y], 0); await tx('audio', 'readwrite', q => { q.put(r.blob, r.t.id); });
-    if (song !== s) return; marca(); Object.assign(t, { orig: { src: o.src, skip: o.skip, cut: corr }, src: r.t.id, skip: r.t.skip, cut: 0, peaks: r.t.peaks }); cambio(); await cargar(t); pintar(); aviso('Listo, ya tiene autotune.');
+    if (song !== s) return; marca(); const e = t.orig?.ops && enOrig(t); Object.assign(t, { orig: e ? { ...t.orig, cut: e.cut, len: e.dur } : { src: o.src, skip: o.skip, cut: corr }, src: r.t.id, skip: r.t.skip, cut: 0, peaks: r.t.peaks }); cambio(); await cargar(t); pintar(); aviso('Listo, ya tiene autotune.');
   } catch (e) { falla('No se pudo poner el autotune.', e); } finally { ocupado = false; }
 };
 $('bOriginal').onclick = async () => {
   $('dTono').close(); const t = song.tracks.find(x => x.id === tuneada); if (!t?.orig || ocupado) return; marca();
-  Object.assign(t, { src: t.orig.src, skip: t.orig.skip, cut: t.orig.cut + (t.cut || 0) }); delete t.orig; const b = await cargar(t), a = Math.round((t.skip + t.cut) * SR); t.peaks = picos(b.getChannelData(0).subarray(a, a + Math.round(t.dur * SR)), 0); cambio(); pintar(); reinicia(); aviso('Volviste a tu voz original.');
+  Object.assign(t, { src: t.orig.src, skip: t.orig.skip, ...enOrig(t) }); delete t.orig; const b = await cargar(t), a = Math.round((t.skip + t.cut) * SR); t.peaks = picos(b.getChannelData(0).subarray(a, a + Math.round(t.dur * SR)), 0); cambio(); pintar(); reinicia(); aviso('Volviste al audio original.');
 };
 
 /* ---------- Batería ---------- */
@@ -341,7 +353,7 @@ const RITMOS = { // bombo, tarola, platillo; cada signo es un dieciseisavo
   'Cumbia': ['x.......x.......', '....x.......x...', 'x.xxx.xxx.xxx.xx'], 'Corrido 3/4': ['x...........', '....x...x...', 'x...x...x...'], 'Balada 6/8': ['x.....x...x.', '......x.....', 'x.x.x.x.x.x.'] };
 for (const k in RITMOS) $('ritmo').add(new Option(k, k));
 async function bateria(nombre, seg) {
-  const p = RITMOS[nombre], st = 60 / song.bpm / 4, n = Math.ceil(seg / (st * p[0].length)) * p[0].length, o = new OfflineAudioContext(1, Math.ceil((n * st + .5) * SR), SR), m = o.createGain(); m.gain.value = .75; m.connect(o.destination);
+  const p = Array.isArray(nombre) ? nombre : RITMOS[nombre], st = 60 / song.bpm / 4, n = Math.ceil(seg / (st * p[0].length)) * p[0].length, o = new OfflineAudioContext(1, Math.ceil((n * st + .5) * SR), SR), m = o.createGain(); m.gain.value = .75; m.connect(o.destination);
   const rb = o.createBuffer(1, SR / 2, SR), d = rb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const env = (t, v, dur) => { const g = o.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + dur); g.connect(m); return g; };
   const osc = (t, a, b, v, dur) => { const x = o.createOscillator(); x.frequency.setValueAtTime(a, t); x.frequency.exponentialRampToValueAtTime(b, t + dur * .4); x.connect(env(t, v, dur)); x.start(t); x.stop(t + dur); };
@@ -351,7 +363,7 @@ async function bateria(nombre, seg) {
 }
 $('bPonBat').onclick = async () => {
   $('dBateria').close(); if (ocupado) return; ocupado = true; const s = song, k = $('ritmo').value, c = +$('compases').value, vuelta = 60 / s.bpm / 4 * RITMOS[k][0].length; aviso('Haciendo la batería…');
-  try { audio(); const r = await nuevaPista('Batería ' + k, [await bateria(k, c ? c * vuelta : Math.max(largo(), 8 * vuelta))], 0, { vol: .8 }); if (song !== s) return; marca(); s.tracks.push(r.t); s.updatedAt = Date.now(); await tx(['songs', 'audio'], 'readwrite', (a, b) => { a.put(s); b.put(r.blob, r.t.id); }); await cargar(r.t); pintar(); reinicia(); aviso('Listo, ya tiene batería.'); } catch (e) { falla('No se pudo hacer la batería.', e); } finally { ocupado = false; }
+  try { audio(); const r = await nuevaPista('Batería ' + k, [await bateria(patron, c ? c * vuelta : Math.max(largo(), 8 * vuelta))], 0, { vol: .8 }); if (song !== s) return; marca(); s.tracks.push(r.t); s.updatedAt = Date.now(); await tx(['songs', 'audio'], 'readwrite', (a, b) => { a.put(s); b.put(r.blob, r.t.id); }); await cargar(r.t); pintar(); reinicia(); aviso('Listo, ya tiene batería.'); } catch (e) { falla('No se pudo hacer la batería.', e); } finally { ocupado = false; }
 };
 
 /* ---------- Masterizado y afinador ---------- */
@@ -400,14 +412,15 @@ $('fAudio').onchange = async e => {
 };
 const limpio = n => (n || 'cancion').replace(/[\\/:*?"<>|]/g, '').trim() || 'cancion';
 function bajar(blob, nombre) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-async function mezcla(prog) {
-  await Promise.all(oye().map(cargar)); const ps = oye(), L = Math.max(...ps.map(t => t.offset + t.dur)) + (ps.some(t => /eco|reverb/.test(t.fx)) ? 2 : 0);
-  const o = new OfflineAudioContext(2, Math.ceil(L * SR), SR), { v } = programar(o, salida(o, song.master), 0, 0, ps); for (const t of ps) if (v.has(t.id)) v.get(t.id).gain.value = t.vol;
-  const b = await o.startRendering(); return mp3([b.getChannelData(0), b.getChannelData(1)], 192, prog);
+async function rinde(ps, tipo) { // junta las pistas en un solo audio
+  ps ||= oye(); await Promise.all(ps.map(cargar)); const L = Math.max(...ps.map(t => t.offset + t.dur)) + (ps.some(t => /eco|reverb/.test(t.fx)) ? 2 : 0);
+  const o = new OfflineAudioContext(2, Math.ceil(L * SR), SR), { v } = programar(o, salida(o, tipo || song.master), 0, 0, ps); for (const t of ps) if (v.has(t.id)) v.get(t.id).gain.value = t.vol;
+  return o.startRendering();
 }
+async function mezcla(prog) { const b = await rinde(); return mp3([b.getChannelData(0), b.getChannelData(1)], 192, prog); }
 $('bMp3').onclick = async () => {
   $('dMenu').close(); if (!oye().length) return aviso('No hay ninguna pista que suene.'); if (ocupado) return; ocupado = true; detener();
-  try { aviso('Haciendo el MP3…'); bajar(await mezcla(p => { $('aviso').querySelector('span').textContent = `Haciendo el MP3… ${Math.round(p * 100)}%`; }), limpio(song.title) + '.mp3'); aviso('Listo, el MP3 está en tus descargas.'); } catch (e) { falla('No se pudo hacer el MP3.', e); } ocupado = false;
+  try { aviso('Haciendo el MP3…'); const b = await mezcla(p => { $('aviso').querySelector('span').textContent = `Haciendo el MP3… ${Math.round(p * 100)}%`; }), nom = limpio(song.title) + '.mp3', f = new File([b], nom, { type: 'audio/mpeg' }), se = navigator.canShare?.({ files: [f] }); bajar(b, nom); aviso('Listo, el MP3 está en tus descargas.', se && (() => navigator.share({ files: [f], title: song?.title }).catch(() => {})), null, 'Compartir'); } catch (e) { falla('No se pudo hacer el MP3.', e); } ocupado = false;
 };
 $('bCopiar').onclick = async () => { $('dMenu').close(); try { await navigator.clipboard.writeText(song.lyrics); aviso('Letra copiada.'); } catch { aviso('No se pudo copiar.'); } };
 const borradas = new Set();

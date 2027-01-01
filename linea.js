@@ -34,8 +34,8 @@ function fina(t) { // 100 puntos por segundo, solo de los audios que ya están c
 function tope(p) { if (!topes.has(p)) { let m = 40; for (const v of p) if (v > m) m = v; topes.set(p, m); } return topes.get(p); }
 function lector(t) { // altura de la onda (0 a 1) entre dos momentos del pedazo
   const f = fina(t), p = f || t.peaks; if (!p || !p.length) return () => 0;
-  const ini = f ? ((t.skip || 0) + (t.cut || 0)) * 100 : 0, r = f ? 100 : p.length / t.dur, T = t.peaks ? tope(t.peaks) : tope(p);
-  return (a, z) => { let m = 0; const i1 = Math.min(p.length - 1, Math.floor(ini + z * r)); for (let i = Math.max(0, Math.floor(ini + a * r)); i <= i1; i++) if (p[i] > m) m = p[i]; return Math.pow(Math.min(1, m / T), .65); };
+  const fz = t.gan != null || t.fi || t.fo, ini = f ? ((t.skip || 0) + (t.cut || 0)) * 100 : 0, r = f ? 100 : p.length / t.dur, T = t.peaks ? tope(t.peaks) : tope(p);
+  return (a, z) => { let m = 0; const i1 = Math.min(p.length - 1, Math.floor(ini + z * r)); for (let i = Math.max(0, Math.floor(ini + a * r)); i <= i1; i++) if (p[i] > m) m = p[i]; if (fz) m *= fuerza(t, a); return Math.pow(Math.min(1, m / T), .65); };
 }
 function vivo(g, b) { // va sumando lo que entra por el micrófono
   let n = 0; for (let i = 0; i < b.d.length; i += 4) { const v = Math.abs(b.d[i]); if (v > n) n = v; const k = Math.floor(((b.f + i) / SR - g.t0 - g.lat) * 100); if (k >= 0 && !(g.picos[k] >= v)) g.picos[k] = v; }
@@ -79,6 +79,7 @@ function dibujaRegla() {
     const x = i * ppb - sx; if (i % cada === 0) { g.fillStyle = '#4c605b'; g.fillRect(Math.round(x), H - 12, 1, 12); g.fillStyle = '#b9c9c4'; g.fillText(i + 1, x + 4, H - 9); }
     if (gp >= 12) { g.fillStyle = '#36453f'; for (let k = 1; k < song.num; k++) g.fillRect(Math.round(x + k * gp), H - 5, 1, 5); }
   }
+  g.font = '600 10px system-ui,sans-serif'; for (const p of song.partes || []) { const x = Math.round(p.t * P - sx), w = g.measureText(p.n).width + 9; if (x > W || x + w < 0) continue; g.fillStyle = '#e9c46a'; g.fillRect(x, 0, 2, H); g.beginPath(); g.roundRect(x, 1, w, 13, [0, 4, 4, 0]); g.fill(); g.fillStyle = '#231a04'; g.fillText(p.n, x + 5, 11); }
   const x = ahora() * P - sx; g.fillStyle = grab ? '#ff4b3e' : '#fff'; g.beginPath(); g.moveTo(x - 7, H - 13); g.lineTo(x + 7, H - 13); g.lineTo(x + 7, H - 8); g.lineTo(x, H); g.lineTo(x - 7, H - 8); g.fill();
 }
 
@@ -144,7 +145,7 @@ SE.onpointerdown = e => {
     const dx = (m.clientX - x0) / pps(), dy = m.clientY - y0; if (!mov) { if (Math.abs(m.clientX - x0) < 5 && Math.abs(dy) < 14) return; mov = true; marca(); }
     if (modo === 'izq') { const n = Math.min(o.offset + o.dur - .1, Math.max(o.offset - (o.cut || 0), 0, seg(o.offset + dx))), d = n - o.offset; t.offset = n; t.cut = (o.cut || 0) + d; t.dur = o.dur - d; }
     else if (modo === 'der') t.dur = Math.max(.1, Math.min(total - (o.cut || 0), seg(o.offset + o.dur + dx) - o.offset));
-    else { t.offset = seg(o.offset + dx); const j = Math.max(0, Math.min(cs.length - 1, i0 + Math.round(dy / altoC()))), k = cs[j]; const f = k.id === o.lane ? o : k.clips[0]; Object.assign(t, { lane: f.lane, color: f.color, pista: k.nombre, vol: f.vol, pan: f.pan || 0, fx: f.fx, mute: f.mute, solo: f.solo }); }
+    else { t.offset = seg(o.offset + dx); const j = Math.max(0, Math.min(cs.length - 1, i0 + Math.round(dy / altoC()))), k = cs[j]; const f = k.id === o.lane ? o : k.clips[0]; Object.assign(t, deCarril(f), { pista: k.nombre }); }
     if (modo !== '' && !b) return; marcoSel(); if (modo === '') { SE.style.top = Math.max(0, cs.findIndex(c => c.id === t.lane)) * altoC() + 3 + 'px'; } sucio();
   };
   SE.onpointerup = SE.onpointercancel = m => {
@@ -183,12 +184,13 @@ $('barClip').onclick = e => { const k = e.target.closest('button')?.dataset.a, t
 /* ---------- Opciones de la pista y mezclador ---------- */
 let pistaVista = null;
 for (const k in EFECTOS) $('pFx').add(new Option(EFECTOS[k], k));
-function abrePista(id) { const t = delCarril(id)[0]; if (!t) return; pistaVista = id; $('pNom').value = t.pista || t.name; $('pVol').value = t.vol; $('pPan').value = t.pan || 0; $('pFx').value = t.fx; $('dPista').showModal(); }
+function abrePista(id) { const t = delCarril(id)[0]; if (!t) return; pistaVista = id; $('pNom').value = t.pista || t.name; $('pVol').value = t.vol; $('pPan').value = t.pan || 0; $('pFx').value = t.fx; $('pFxn').value = t.fxn ?? .5; $('pGra').value = t.gra || 0; $('pAgu').value = t.agu || 0; $('pFuerza').hidden = t.fx === 'nada'; $('dPista').showModal(); }
 $('pNom').oninput = e => { aplica(pistaVista, { pista: e.target.value }); cambio(); const n = CB.querySelector(`[data-id="${pistaVista}"] .nom`); if (n) n.textContent = e.target.value; };
 $('pVol').oninput = e => { aplica(pistaVista, { vol: +e.target.value }); cambio(); refresca(); };
 const lado = v => Math.abs(v) < .1 ? 0 : +v;
 $('pPan').onchange = e => { marca(); aplica(pistaVista, { pan: e.target.value = lado(e.target.value) }); aplica(pistaVista, { pan: +e.target.value }); cambio(); reinicia(); };
-$('pFx').onchange = e => { marca(); aplica(pistaVista, { fx: e.target.value }); cambio(); reinicia(); };
+$('pFx').onchange = e => { marca(); aplica(pistaVista, { fx: e.target.value }); $('pFuerza').hidden = e.target.value === 'nada'; cambio(); reinicia(); };
+for (const [id, k] of [['pFxn', 'fxn'], ['pGra', 'gra'], ['pAgu', 'agu']]) $(id).onchange = e => { marca(); aplica(pistaVista, { [k]: +e.target.value }); cambio(); reinicia(); };
 $('pDup').onclick = () => { $('dPista').close(); marca(); const l = nid(), de = delCarril(pistaVista), col = (Math.max(...song.tracks.map(t => t.color)) + 1) % COLORES.length, cs = de.map(t => ({ ...t, src: clave(t), id: nid(), lane: l, color: col, pista: (t.pista || t.name) + ' copia' })); song.tracks.splice(song.tracks.lastIndexOf(de.at(-1)) + 1, 0, ...cs); cambio(); pintar(); reinicia(); };
 $('pBor').onclick = () => { $('dPista').close(); const n = delCarril(pistaVista)[0], s = song; marca(); song.tracks = song.tracks.filter(t => t.lane !== pistaVista); cambio(); pintar(); reinicia(); aviso(`Borraste "${n.pista || n.name}".`, () => { if (song === s) $('bDes').click(); }); };
 $('bMezcla').onclick = () => {
@@ -222,4 +224,3 @@ addEventListener('keydown', e => {
   else if (!c && k === 'r') $('bRec').click(); else if (!c && k === 's' && pedazo()) ACC.dividir(pedazo()); else if ((k === 'delete' || k === 'backspace') && pedazo() && !grab) ACC.borrar(pedazo());
 });
 new ResizeObserver(() => { if (song) { medidas(); marcoSel(); mueve(); sucio(); } }).observe(LI);
-panel(); arranque();

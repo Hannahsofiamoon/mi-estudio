@@ -110,3 +110,8 @@ dialog select{width:100%;background:var(--alto)}#nota{font-size:64px;line-height
   #asa{width:18px;height:auto}#asa::before{width:4px;height:44px}.carril .o{min-height:18px}.carril div button{min-height:26px}
   #barClip{position:absolute;left:0;bottom:0;max-width:calc(100% - var(--letra,40%) - 18px);background:#0f1615ee;padding:4px;z-index:6}.sinLetra #barClip{max-width:100%}
 }
+.linea output{flex:0 0 46px;text-align:right;color:var(--sub);font-size:14px}.linea input[type=range]{flex:1}
+.par{display:flex;gap:8px}.par button{flex:1}
+.parte{display:flex;gap:8px}.parte button:last-child{width:48px;flex:none}.parte button:first-child{text-align:left}
+#patron{display:grid;gap:4px;margin-top:12px;font-size:14px;color:var(--sub)}.pasos{display:grid;gap:4px;margin-bottom:6px}
+.pasos button{margin:0;padding:0;min-height:34px;border-radius:6px}.pasos .pulso:not([aria-pressed=true]){background:#2c3c38}

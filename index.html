@@ -67,7 +67,7 @@
       <div id="cuenta" hidden></div>
     </div>
     <div id="barClip" hidden>
-      <button data-a="dividir">Dividir</button><button data-a="antes">Quitar antes</button><button data-a="despues">Quitar después</button><button data-a="tono">Autotune</button><button data-a="duplicar">Duplicar</button><button data-a="menos">◀ 10 ms</button><button data-a="mas">10 ms ▶</button><button data-a="aqui">Traer a la rayita</button><button data-a="borrar" class="peligro">Borrar</button>
+      <button data-a="dividir">Dividir</button><button data-a="antes">Quitar antes</button><button data-a="despues">Quitar después</button><button data-a="editar">Editar</button><button data-a="tono">Autotune</button><button data-a="duplicar">Duplicar</button><button data-a="menos">◀ 10 ms</button><button data-a="mas">10 ms ▶</button><button data-a="aqui">Traer a la rayita</button><button data-a="borrar" class="peligro">Borrar</button>
     </div>
     <div id="asa" aria-hidden="true"></div>
     <div class="letra">
@@ -89,6 +89,9 @@
 <dialog id="dRitmo">
   <h2>Tempo y compás</h2>
   <label class="linea">BPM <input id="bpm" type="number" inputmode="numeric" min="30" max="300"></label>
+  <div class="par"><button id="bMitad">Mitad</button><button id="bDoble">Doble</button></div>
+  <button id="bDetBpm">Detectar BPM del beat</button>
+  <p id="detBpm" class="nota"></p>
   <button id="bTap">Marcar ritmo con toques</button>
   <label class="linea">Compás <select id="compas"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option><option>12/8</option><option>5/4</option></select></label>
   <button id="bMetro" aria-pressed="false">Metrónomo</button>
@@ -110,6 +113,9 @@
   <label class="linea">Volumen <input id="pVol" type="range" min="0" max="2" step="0.01"></label>
   <label class="linea">Lado <input id="pPan" type="range" min="-1" max="1" step="0.05"></label>
   <label class="linea">Efecto <select id="pFx"></select></label>
+  <label class="linea" id="pFuerza">Cuánto efecto <input id="pFxn" type="range" min="0" max="1" step="0.05"></label>
+  <label class="linea">Graves <input id="pGra" type="range" min="-12" max="12" step="1"></label>
+  <label class="linea">Agudos <input id="pAgu" type="range" min="-12" max="12" step="1"></label>
   <button id="pDup">Duplicar pista</button>
   <button id="pBor" class="peligro">Borrar pista</button>
   <button class="cerrar">Cerrar</button>
@@ -128,7 +134,10 @@
   <button id="bRespaldo" class="main">Guardar respaldo de todo</button>
   <button id="bAbrir">Abrir un respaldo</button>
   <p id="espacio" class="nota"></p>
-  <h3>Sincronía al grabar</h3>
+  <h3>Al grabar</h3>
+  <button id="bOirme" aria-pressed="false">Oírme mientras canto</button>
+  <p class="nota">Úsalo solo con audífonos de cable: con bocina chilla y con Bluetooth te oyes tarde.</p>
+  <h3>Sincronía</h3>
   <p>Si tu voz queda atrasada o adelantada, mide el retraso. Quita los audífonos, sube el volumen y quédate en silencio unos segundos.</p>
   <button id="bMedir">Medir retraso</button>
   <label class="linea">Retraso en milisegundos <input id="retraso" type="number" min="0" max="800" inputmode="numeric" placeholder="auto"></label>
@@ -139,8 +148,11 @@
 <dialog id="dMenu">
   <h2>Canción</h2>
   <button id="bMp3" class="main">Guardar canción en MP3</button>
+  <div class="par"><button id="bWav">En WAV</button><button id="bPistas">Por pistas (.zip)</button></div>
   <label class="linea">Masterizado <select id="master"><option value="natural">Natural</option><option value="fuerte">Fuerte</option><option value="calido">Cálido</option><option value="brillante">Brillante</option></select></label>
+  <button id="bPartes">Partes: intro, verso, coro…</button>
   <button id="bAfinador">Afinador</button>
+  <button id="bCopiaC">Duplicar canción</button>
   <button id="bRespaldo1">Guardar respaldo de esta canción</button>
   <button id="bCopiar">Copiar la letra</button>
   <button id="bBorrar" class="peligro">Borrar canción</button>
@@ -149,7 +161,9 @@
 
 <dialog id="dTono">
   <h2>Autotune</h2>
-  <p>Elige el tono de tu canción. Si no lo sabes, deja “Todas las notas”.</p>
+  <p>Elige el tono de tu canción. Si no lo sabes, tócale a detectar o deja “Todas las notas”.</p>
+  <button id="bDetTono">Detectar el tono</button>
+  <p id="detTono" class="nota"></p>
   <label class="linea">Tono <select id="raiz"></select></label>
   <label class="linea">Escala <select id="escala"><option value="todas">Todas las notas</option><option value="mayor">Mayor</option><option value="menor">Menor</option></select></label>
   <label class="linea">Fuerza <select id="fuerza"><option value="0">Suave</option><option value="1" selected>Media</option><option value="2">Robot</option></select></label>
@@ -158,10 +172,42 @@
   <button class="cerrar">Cerrar</button>
 </dialog>
 
+<dialog id="dEditar">
+  <h2>Editar pedazo</h2>
+  <label class="linea">Volumen <input id="eVol" type="range" min="0" max="3" step="0.01"><output id="eVolT"></output></label>
+  <label class="linea">Entrada suave <input id="fi" type="range" min="0" max="10" step="0.1"><output id="fiT"></output></label>
+  <label class="linea">Salida suave <input id="fo" type="range" min="0" max="10" step="0.1"><output id="foT"></output></label>
+  <button id="eParejo">Subir a buen volumen</button>
+  <h3>Ruido de fondo</h3>
+  <label class="linea">Cuánto <select id="eFuerza"><option value="0">Poco</option><option value="1" selected>Normal</option><option value="2">Mucho</option></select></label>
+  <button id="eRuido">Quitar ruido</button>
+  <h3>Tono</h3>
+  <label class="linea">Subir o bajar <select id="eSemi"></select></label>
+  <label class="linea">Cómo suena <select id="eModo"><option value="voz">Voz natural</option><option value="tono">Ardilla o monstruo, y para beats</option></select></label>
+  <button id="eTono">Cambiar tono</button>
+  <h3>Velocidad</h3>
+  <label class="linea">Velocidad <input id="eVel" type="range" min="50" max="200" step="1" value="100"><output id="eVelT">100%</output></label>
+  <button id="eVeloz">Cambiar velocidad</button>
+  <h3>Otros</h3>
+  <button id="eReves">Poner al revés</button>
+  <button id="eOriginal">Volver al audio original</button>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
+<dialog id="dPartes">
+  <h2>Partes de la canción</h2>
+  <div id="partes"></div>
+  <label class="linea">Parte <select id="parteN"><option>Intro</option><option>Verso</option><option>Pre coro</option><option>Coro</option><option>Puente</option><option>Final</option></select></label>
+  <button id="bPonParte" class="main">Poner en la rayita</button>
+  <button class="cerrar">Cerrar</button>
+</dialog>
+
 <dialog id="dBateria">
   <h2>Batería</h2>
-  <p>Se hace con el BPM de la canción.</p>
+  <p>Elige un ritmo y cambia los cuadritos a tu gusto. Va al BPM de la canción.</p>
   <label class="linea">Ritmo <select id="ritmo"></select></label>
+  <div id="patron"></div>
+  <button id="bOirBat">Escuchar</button>
   <label class="linea">Duración <select id="compases"><option value="0">Toda la canción</option><option>8</option><option>16</option><option>32</option><option>64</option></select></label>
   <button id="bPonBat" class="main">Poner batería</button>
   <button class="cerrar">Cerrar</button>
@@ -182,5 +228,6 @@
 <script src="tono.js"></script>
 <script src="app.js"></script>
 <script src="linea.js"></script>
+<script src="mas.js"></script>
 </body>
 </html>
